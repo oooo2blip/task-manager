@@ -8,13 +8,19 @@ export function LoginForm() {
   const [localError, setLocalError] = useState('');
   
   const navigate = useNavigate();
-  const { login, isLoading, error, clearError, isAuthenticated } = useAuthStore();
+  const { login, isLoading, error, clearError, user, initialize, isInitialized } = useAuthStore();
 
   useEffect(() => {
-    if (isAuthenticated) {
+    if (!isInitialized) {
+      initialize();
+    }
+  }, [isInitialized, initialize]);
+
+  useEffect(() => {
+    if (isInitialized && user) {
       navigate('/dashboard');
     }
-  }, [isAuthenticated, navigate]);
+  }, [user, isInitialized, navigate]);
 
   useEffect(() => {
     if (error) {
@@ -37,6 +43,17 @@ export function LoginForm() {
     } catch {
     }
   };
+
+  if (isLoading || !isInitialized) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-primary-50 to-blue-100 p-4">
+        <div className="text-center">
+          <div className="animate-spin w-10 h-10 border-4 border-primary-600 border-t-transparent rounded-full mx-auto mb-4" />
+          <p className="text-gray-600">加载中...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-primary-50 to-blue-100 p-4">

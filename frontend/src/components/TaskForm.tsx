@@ -52,7 +52,7 @@ export function TaskForm({ task, onClose, onSuccess, parentId }: TaskFormProps) 
     }
     try {
       const suggested = await suggestPriority(title, description);
-      setPriority(suggested);
+      setPriority(suggested as Priority);
       setAiSuggestionUsed(true);
     } catch (error) {
       setLocalError(error instanceof Error ? error.message : '获取优先级建议失败');
@@ -106,6 +106,17 @@ export function TaskForm({ task, onClose, onSuccess, parentId }: TaskFormProps) 
           status,
         };
         await updateTask(task.id, updateData);
+
+        const subtasksToCreate = generatedSubtasks.filter((_, index) =>
+          selectedSubtasks.has(index)
+        );
+        for (const subtask of subtasksToCreate) {
+          await createTask({
+            title: subtask.title,
+            description: subtask.description,
+            parent_id: task.id,
+          });
+        }
       } else {
         const createData: TaskCreate = {
           title: title.trim(),
@@ -186,73 +197,16 @@ export function TaskForm({ task, onClose, onSuccess, parentId }: TaskFormProps) 
             />
           </div>
 
-          {!isEdit && (
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  优先级
-                </label>
-                <div className="flex gap-2">
-                  <select
-                    value={priority}
-                    onChange={(e) => setPriority(e.target.value as Priority)}
-                    className="input-field flex-1"
-                    disabled={isLoading}
-                  >
-                    {priorityOptions.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={handleSuggestPriority}
-                    disabled={isLoading}
-                    className="px-3 py-2 bg-purple-100 hover:bg-purple-200 text-purple-700 rounded-lg transition-colors disabled:opacity-50 flex items-center gap-1"
-                    title="AI智能建议"
-                  >
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                    </svg>
-                    AI建议
-                  </button>
-                </div>
-                {aiSuggestionUsed && (
-                  <p className="text-xs text-purple-600 mt-1">已使用AI优先级建议</p>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  状态
-                </label>
-                <select
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as Status)}
-                  className="input-field"
-                  disabled={isLoading}
-                >
-                  {statusOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          )}
-
-          {isEdit && (
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  优先级
-                </label>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                优先级
+              </label>
+              <div className="flex gap-2">
                 <select
                   value={priority}
                   onChange={(e) => setPriority(e.target.value as Priority)}
-                  className="input-field"
+                  className="input-field flex-1"
                   disabled={isLoading}
                 >
                   {priorityOptions.map((opt) => (
@@ -261,87 +215,136 @@ export function TaskForm({ task, onClose, onSuccess, parentId }: TaskFormProps) 
                     </option>
                   ))}
                 </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  状态
-                </label>
-                <select
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as Status)}
-                  className="input-field"
-                  disabled={isLoading}
-                >
-                  {statusOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          )}
-
-          {!isEdit && (
-            <div className="border border-gray-200 rounded-lg p-4 bg-gray-50">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <svg className="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
-                  </svg>
-                  <span className="font-medium text-gray-700">AI 智能生成子任务</span>
-                </div>
                 <button
                   type="button"
-                  onClick={handleGenerateSubtasks}
-                  disabled={isGenerating || isLoading}
-                  className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors disabled:opacity-50 flex items-center gap-2"
+                  onClick={handleSuggestPriority}
+                  disabled={isLoading}
+                  className="px-3 py-2 bg-purple-100 hover:bg-purple-200 text-purple-700 rounded-lg transition-colors disabled:opacity-50 flex items-center gap-1"
+                  title="AI智能建议"
                 >
-                  {isGenerating ? (
-                    <>
-                      <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                      </svg>
-                      生成中...
-                    </>
-                  ) : (
-                    '生成子任务'
-                  )}
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                  </svg>
+                  AI建议
                 </button>
               </div>
-
-              {generatedSubtasks.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-sm text-gray-600">选择要添加的子任务：</p>
-                  {generatedSubtasks.map((subtask, index) => (
-                    <label
-                      key={index}
-                      className={`flex items-start gap-3 p-3 rounded-lg cursor-pointer transition-colors ${
-                        selectedSubtasks.has(index)
-                          ? 'bg-purple-100 border-purple-200'
-                          : 'bg-white border-gray-200'
-                      } border`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selectedSubtasks.has(index)}
-                        onChange={() => toggleSubtask(index)}
-                        className="mt-1 rounded text-purple-600 focus:ring-purple-500"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-gray-900">{subtask.title}</p>
-                        {subtask.description && (
-                          <p className="text-sm text-gray-500 mt-1">{subtask.description}</p>
-                        )}
-                      </div>
-                    </label>
-                  ))}
-                </div>
+              {aiSuggestionUsed && (
+                <p className="text-xs text-purple-600 mt-1">已使用AI优先级建议</p>
               )}
             </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                状态
+              </label>
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value as Status)}
+                className="input-field"
+                disabled={isLoading}
+              >
+                {statusOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {isEdit && task && task.subtasks.length > 0 && (
+            <div className="border border-gray-200 rounded-lg p-4 bg-gray-50">
+              <div className="flex items-center gap-2 mb-3">
+                <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h16M4 18h16" />
+                </svg>
+                <span className="font-medium text-gray-700">现有子任务 ({task.subtasks.length})</span>
+              </div>
+              <div className="space-y-2 ml-4">
+                {task.subtasks.map((subtask) => (
+                  <div 
+                    key={subtask.id} 
+                    className={`flex items-center gap-2 text-sm p-2 rounded-lg ${subtask.status === 'done' ? 'bg-green-50' : 'bg-white'} border border-gray-200`}
+                  >
+                    <span className={`w-2 h-2 rounded-full ${
+                      subtask.priority === 'high' ? 'bg-red-500' :
+                      subtask.priority === 'low' ? 'bg-green-500' : 'bg-yellow-500'
+                    }`} />
+                    <span className={subtask.status === 'done' ? 'text-gray-400 line-through' : 'text-gray-700'}>
+                      {subtask.title}
+                    </span>
+                    <span className={`ml-auto text-xs px-2 py-0.5 rounded-full status-${subtask.status}`}>
+                      {subtask.status === 'todo' ? '待办' : subtask.status === 'in_progress' ? '进行中' : '已完成'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
+
+          <div className="border border-gray-200 rounded-lg p-4 bg-gray-50">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <svg className="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+                <span className="font-medium text-gray-700">
+                  {isEdit ? 'AI 智能添加新子任务' : 'AI 智能生成子任务'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleGenerateSubtasks}
+                disabled={isGenerating || isLoading}
+                className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors disabled:opacity-50 flex items-center gap-2"
+              >
+                {isGenerating ? (
+                  <>
+                    <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                    </svg>
+                    生成中...
+                  </>
+                ) : (
+                  '生成子任务'
+                )}
+              </button>
+            </div>
+
+            {generatedSubtasks.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-sm text-gray-600">
+                  {isEdit 
+                    ? '选择要添加的新子任务（将添加到现有子任务中）：' 
+                    : '选择要添加的子任务：'}
+                </p>
+                {generatedSubtasks.map((subtask, index) => (
+                  <label
+                    key={index}
+                    className={`flex items-start gap-3 p-3 rounded-lg cursor-pointer transition-colors ${
+                      selectedSubtasks.has(index)
+                        ? 'bg-purple-100 border-purple-200'
+                        : 'bg-white border-gray-200'
+                    } border`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedSubtasks.has(index)}
+                      onChange={() => toggleSubtask(index)}
+                      className="mt-1 rounded text-purple-600 focus:ring-purple-500"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium text-gray-900">{subtask.title}</p>
+                      {subtask.description && (
+                        <p className="text-sm text-gray-500 mt-1">{subtask.description}</p>
+                      )}
+                    </div>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
 
           <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
             <button

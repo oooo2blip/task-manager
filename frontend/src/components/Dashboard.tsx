@@ -9,7 +9,7 @@ import { TaskForm } from './TaskForm';
 
 export function Dashboard() {
   const navigate = useNavigate();
-  const { user, logout, isAuthenticated, fetchCurrentUser } = useAuthStore();
+  const { user, logout, initialize, isInitialized, isLoading: authLoading } = useAuthStore();
   const { tasks, filter, setFilter, fetchTasks, updateTask, deleteTask } = useTaskStore();
   
   const [showTaskForm, setShowTaskForm] = useState(false);
@@ -17,16 +17,16 @@ export function Dashboard() {
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
-    if (!isAuthenticated) {
-      fetchCurrentUser();
+    if (!isInitialized) {
+      initialize();
     }
-  }, [isAuthenticated, fetchCurrentUser]);
+  }, [isInitialized, initialize]);
 
   useEffect(() => {
-    if (isAuthenticated) {
+    if (isInitialized && user) {
       fetchTasks();
     }
-  }, [isAuthenticated, fetchTasks]);
+  }, [isInitialized, user, fetchTasks]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -78,6 +78,17 @@ export function Dashboard() {
     logout();
     navigate('/login');
   }, [logout, navigate]);
+
+  if (authLoading || !isInitialized) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="text-center">
+          <div className="animate-spin w-10 h-10 border-4 border-primary-600 border-t-transparent rounded-full mx-auto mb-4" />
+          <p className="text-gray-600">加载中...</p>
+        </div>
+      </div>
+    );
+  }
 
   const getFilterLabel = () => {
     if (filter.status === 'todo') return '待办任务';

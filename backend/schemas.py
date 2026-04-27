@@ -58,10 +58,22 @@ class UserResponse(UserBase):
 
 class Token(BaseModel):
     access_token: str
+    refresh_token: Optional[str] = None
     token_type: str
+    expires_in: Optional[int] = None
 
 
 class TokenData(BaseModel):
+    user_id: Optional[int] = None
+
+
+class TokenRefreshRequest(BaseModel):
+    refresh_token: str
+
+
+class TokenStatus(BaseModel):
+    is_valid: bool
+    expires_in: Optional[int] = None
     user_id: Optional[int] = None
 
 

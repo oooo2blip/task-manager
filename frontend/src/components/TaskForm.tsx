@@ -22,6 +22,18 @@ const statusOptions: { value: Status; label: string }[] = [
   { value: 'done', label: '已完成' },
 ];
 
+const priorityLabels: Record<Priority, string> = {
+  high: '高优先级',
+  medium: '中优先级',
+  low: '低优先级',
+};
+
+const statusLabels: Record<Status, string> = {
+  todo: '待办',
+  in_progress: '进行中',
+  done: '已完成',
+};
+
 export function TaskForm({ task, onClose, onSuccess, parentId }: TaskFormProps) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -281,15 +293,14 @@ export function TaskForm({ task, onClose, onSuccess, parentId }: TaskFormProps) 
                     key={subtask.id} 
                     className={`flex items-center gap-2 text-sm p-2 rounded-lg ${subtask.status === 'done' ? 'bg-green-50' : 'bg-white'} border border-gray-200`}
                   >
-                    <span className={`w-2 h-2 rounded-full ${
-                      subtask.priority === 'high' ? 'bg-red-500' :
-                      subtask.priority === 'low' ? 'bg-green-500' : 'bg-yellow-500'
-                    }`} />
-                    <span className={subtask.status === 'done' ? 'text-gray-400 line-through' : 'text-gray-700'}>
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium priority-${subtask.priority}`}>
+                      {priorityLabels[subtask.priority]}
+                    </span>
+                    <span className={subtask.status === 'done' ? 'text-gray-400 line-through flex-1' : 'text-gray-700 flex-1'}>
                       {subtask.title}
                     </span>
-                    <span className={`ml-auto text-xs px-2 py-0.5 rounded-full status-${subtask.status}`}>
-                      {subtask.status === 'todo' ? '待办' : subtask.status === 'in_progress' ? '进行中' : '已完成'}
+                    <span className={`text-xs px-2 py-0.5 rounded-full status-${subtask.status}`}>
+                      {statusLabels[subtask.status]}
                     </span>
                   </div>
                 ))}

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuthStore } from '../stores/authStore';
+import { toast } from '../stores/toastStore';
 
 export function RegisterForm() {
   const [username, setUsername] = useState('');
@@ -8,6 +9,7 @@ export function RegisterForm() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [localError, setLocalError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   
   const navigate = useNavigate();
   const { register, isLoading, error, clearError, user, isInitialized, initialize } = useAuthStore();
@@ -20,6 +22,7 @@ export function RegisterForm() {
 
   useEffect(() => {
     if (isInitialized && user) {
+      toast.success('注册成功');
       navigate('/dashboard');
     }
   }, [user, isInitialized, navigate]);
@@ -27,6 +30,7 @@ export function RegisterForm() {
   useEffect(() => {
     if (error) {
       setLocalError(error);
+      toast.error(error);
       clearError();
     }
   }, [error, clearError]);
@@ -68,10 +72,13 @@ export function RegisterForm() {
     e.preventDefault();
     setLocalError('');
     
+    if (isSubmitting || isLoading) return;
+    
     if (!validateForm()) {
       return;
     }
 
+    setIsSubmitting(true);
     try {
       await register({ 
         username: username.trim(), 
@@ -79,6 +86,8 @@ export function RegisterForm() {
         password 
       });
     } catch {
+    } finally {
+      setIsSubmitting(false);
     }
   };
 

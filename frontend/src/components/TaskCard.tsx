@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { Task, Priority, Status } from '../types';
 
 interface TaskCardProps {
@@ -5,6 +6,7 @@ interface TaskCardProps {
   onEdit: (task: Task) => void;
   onDelete: (taskId: number) => void;
   onStatusChange: (taskId: number, status: Status) => void;
+  onReorderSubtasks: (items: { task_id: number; order_index: number }[]) => void;
 }
 
 const priorityLabels: Record<Priority, string> = {
@@ -21,7 +23,10 @@ const statusLabels: Record<Status, string> = {
 
 const statusOptions: Status[] = ['todo', 'in_progress', 'done'];
 
-export function TaskCard({ task, onEdit, onDelete, onStatusChange }: TaskCardProps) {
+export function TaskCard({ task, onEdit, onDelete, onStatusChange, onReorderSubtasks }: TaskCardProps) {
+  const [draggedSubtaskId, setDraggedSubtaskId] = useState<number | null>(null);
+  const [dragOverSubtaskId, setDragOverSubtaskId] = useState<number | null>(null);
+
   const formatDate = (dateString: string) => {
     const date = new Date(dateString);
     return date.toLocaleDateString('zh-CN', {
@@ -38,6 +43,70 @@ export function TaskCard({ task, onEdit, onDelete, onStatusChange }: TaskCardPro
       onDelete(task.id);
     }
   };
+
+  const handleSubtaskToggle = (subtaskId: number, currentStatus: Status) => {
+    const newStatus: Status = currentStatus === 'done' ? 'todo' : 'done';
+    onStatusChange(subtaskId, newStatus);
+  };
+
+  const handleDragStart = (e: React.DragEvent, subtaskId: number) => {
+    setDraggedSubtaskId(subtaskId);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', subtaskId.toString());
+  };
+
+  const handleDragOver = (e: React.DragEvent, subtaskId: number) => {
+    e.preventDefault();
+    if (draggedSubtaskId !== subtaskId) {
+      setDragOverSubtaskId(subtaskId);
+    }
+  };
+
+  const handleDragLeave = () => {
+    setDragOverSubtaskId(null);
+  };
+
+  const handleDrop = (e: React.DragEvent, targetSubtaskId: number) => {
+    e.preventDefault();
+    
+    if (!draggedSubtaskId || draggedSubtaskId === targetSubtaskId) {
+      setDraggedSubtaskId(null);
+      setDragOverSubtaskId(null);
+      return;
+    }
+
+    const subtasks = [...task.subtasks];
+    const draggedIndex = subtasks.findIndex(s => s.id === draggedSubtaskId);
+    const targetIndex = subtasks.findIndex(s => s.id === targetSubtaskId);
+
+    if (draggedIndex === -1 || targetIndex === -1) {
+      setDraggedSubtaskId(null);
+      setDragOverSubtaskId(null);
+      return;
+    }
+
+    const [removed] = subtasks.splice(draggedIndex, 1);
+    subtasks.splice(targetIndex, 0, removed);
+
+    const reorderItems = subtasks.map((subtask, index) => ({
+      task_id: subtask.id,
+      order_index: index,
+    }));
+
+    onReorderSubtasks(reorderItems);
+
+    setDraggedSubtaskId(null);
+    setDragOverSubtaskId(null);
+  };
+
+  const handleDragEnd = () => {
+    setDraggedSubtaskId(null);
+    setDragOverSubtaskId(null);
+  };
+
+  const completedSubtasks = task.subtasks.filter(s => s.status === 'done').length;
+  const totalSubtasks = task.subtasks.length;
+  const progressPercentage = totalSubtasks > 0 ? (completedSubtasks / totalSubtasks) * 100 : 0;
 
   return (
     <div className="card p-5 hover:shadow-md transition-shadow duration-200">
@@ -62,10 +131,25 @@ export function TaskCard({ task, onEdit, onDelete, onStatusChange }: TaskCardPro
             </span>
             {task.subtasks.length > 0 && (
               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
-                {task.subtasks.length} 个子任务
+                {completedSubtasks}/{totalSubtasks} 子任务
               </span>
             )}
           </div>
+
+          {totalSubtasks > 0 && (
+            <div className="mb-3">
+              <div className="flex justify-between text-xs text-gray-500 mb-1">
+                <span>任务进度</span>
+                <span>{Math.round(progressPercentage)}%</span>
+              </div>
+              <div className="w-full bg-gray-200 rounded-full h-2">
+                <div
+                  className="bg-primary-600 h-2 rounded-full transition-all duration-300"
+                  style={{ width: `${progressPercentage}%` }}
+                />
+              </div>
+            </div>
+          )}
 
           <p className="text-gray-400 text-xs">
             创建于 {formatDate(task.created_at)}
@@ -108,21 +192,50 @@ export function TaskCard({ task, onEdit, onDelete, onStatusChange }: TaskCardPro
 
       {task.subtasks.length > 0 && (
         <div className="mt-4 pt-4 border-t border-gray-100">
-          <p className="text-sm font-medium text-gray-700 mb-2">子任务：</p>
+          <p className="text-sm font-medium text-gray-700 mb-2">子任务（可拖拽排序）：</p>
           <div className="space-y-2 ml-4">
             {task.subtasks.map((subtask) => (
               <div 
                 key={subtask.id} 
-                className={`flex items-center gap-2 text-sm p-2 rounded-lg ${subtask.status === 'done' ? 'bg-green-50' : 'bg-gray-50'}`}
+                draggable
+                onDragStart={(e) => handleDragStart(e, subtask.id)}
+                onDragOver={(e) => handleDragOver(e, subtask.id)}
+                onDragLeave={handleDragLeave}
+                onDrop={(e) => handleDrop(e, subtask.id)}
+                onDragEnd={handleDragEnd}
+                className={`flex items-center gap-2 text-sm p-2 rounded-lg cursor-grab active:cursor-grabbing transition-all ${
+                  draggedSubtaskId === subtask.id 
+                    ? 'opacity-50 scale-95' 
+                    : dragOverSubtaskId === subtask.id
+                      ? 'border-2 border-primary-500 bg-primary-50'
+                      : subtask.status === 'done' 
+                        ? 'bg-green-50 hover:bg-green-100' 
+                        : 'bg-gray-50 hover:bg-gray-100'
+                }`}
               >
-                <span className={`w-2 h-2 rounded-full ${
-                  subtask.priority === 'high' ? 'bg-red-500' :
-                  subtask.priority === 'low' ? 'bg-green-500' : 'bg-yellow-500'
-                }`} />
-                <span className={subtask.status === 'done' ? 'text-gray-400 line-through' : 'text-gray-700'}>
+                <svg 
+                  className="w-4 h-4 text-gray-400 cursor-grab flex-shrink-0" 
+                  fill="none" 
+                  stroke="currentColor" 
+                  viewBox="0 0 24 24"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8h16M4 16h16" />
+                </svg>
+                <input
+                  type="checkbox"
+                  checked={subtask.status === 'done'}
+                  onChange={() => handleSubtaskToggle(subtask.id, subtask.status)}
+                  onClick={(e) => e.stopPropagation()}
+                  onDragStart={(e) => e.stopPropagation()}
+                  className="w-4 h-4 rounded text-primary-600 focus:ring-primary-500 cursor-pointer flex-shrink-0"
+                />
+                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium priority-${subtask.priority} flex-shrink-0`}>
+                  {priorityLabels[subtask.priority]}
+                </span>
+                <span className={subtask.status === 'done' ? 'text-gray-400 line-through flex-1 min-w-0' : 'text-gray-700 flex-1 min-w-0'}>
                   {subtask.title}
                 </span>
-                <span className={`ml-auto text-xs px-2 py-0.5 rounded-full status-${subtask.status}`}>
+                <span className={`text-xs px-2 py-0.5 rounded-full status-${subtask.status} flex-shrink-0`}>
                   {statusLabels[subtask.status]}
                 </span>
               </div>

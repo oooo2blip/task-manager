@@ -1,11 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuthStore } from '../stores/authStore';
+import { toast } from '../stores/toastStore';
 
 export function LoginForm() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [localError, setLocalError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   
   const navigate = useNavigate();
   const { login, isLoading, error, clearError, user, initialize, isInitialized } = useAuthStore();
@@ -18,6 +20,7 @@ export function LoginForm() {
 
   useEffect(() => {
     if (isInitialized && user) {
+      toast.success('登录成功');
       navigate('/dashboard');
     }
   }, [user, isInitialized, navigate]);
@@ -25,6 +28,7 @@ export function LoginForm() {
   useEffect(() => {
     if (error) {
       setLocalError(error);
+      toast.error(error);
       clearError();
     }
   }, [error, clearError]);
@@ -33,14 +37,19 @@ export function LoginForm() {
     e.preventDefault();
     setLocalError('');
     
+    if (isSubmitting || isLoading) return;
+    
     if (!username.trim() || !password.trim()) {
       setLocalError('请填写用户名和密码');
       return;
     }
 
+    setIsSubmitting(true);
     try {
       await login({ username: username.trim(), password });
     } catch {
+    } finally {
+      setIsSubmitting(false);
     }
   };
 

@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../stores/authStore';
 import { useTaskStore } from '../stores/taskStore';
+import { toast } from '../stores/toastStore';
 import type { Task, Status } from '../types';
 import { Sidebar } from './Sidebar';
 import { TaskCard } from './TaskCard';
@@ -10,11 +11,13 @@ import { TaskForm } from './TaskForm';
 export function Dashboard() {
   const navigate = useNavigate();
   const { user, logout, initialize, isInitialized, isLoading: authLoading } = useAuthStore();
-  const { tasks, filter, setFilter, fetchTasks, updateTask, deleteTask } = useTaskStore();
+  const { tasks, filter, setFilter, fetchTasks, updateTask, deleteTask, reorderTasks } = useTaskStore();
   
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [isDeleting, setIsDeleting] = useState<number | null>(null);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState<number | null>(null);
 
   useEffect(() => {
     if (!isInitialized) {
@@ -49,20 +52,35 @@ export function Dashboard() {
   }, []);
 
   const handleDeleteTask = useCallback(async (taskId: number) => {
+    if (isDeleting !== null) return;
+    
+    if (!window.confirm('确定要删除这个任务吗？\n子任务也会被一起删除。')) {
+      return;
+    }
+    
+    setIsDeleting(taskId);
     try {
       await deleteTask(taskId);
+      toast.success('任务删除成功');
     } catch (error) {
-      console.error('删除任务失败:', error);
+      toast.error(error instanceof Error ? error.message : '删除任务失败');
+    } finally {
+      setIsDeleting(null);
     }
-  }, [deleteTask]);
+  }, [deleteTask, isDeleting]);
 
   const handleStatusUpdate = useCallback(async (taskId: number, status: Status) => {
+    if (isUpdatingStatus === taskId) return;
+    
+    setIsUpdatingStatus(taskId);
     try {
       await updateTask(taskId, { status });
     } catch (error) {
-      console.error('更新状态失败:', error);
+      toast.error(error instanceof Error ? error.message : '更新状态失败');
+    } finally {
+      setIsUpdatingStatus(null);
     }
-  }, [updateTask]);
+  }, [updateTask, isUpdatingStatus]);
 
   const handleCloseForm = useCallback(() => {
     setShowTaskForm(false);
@@ -76,8 +94,18 @@ export function Dashboard() {
 
   const handleLogout = useCallback(() => {
     logout();
+    toast.info('已退出登录');
     navigate('/login');
   }, [logout, navigate]);
+
+  const handleReorderSubtasks = useCallback(async (items: { task_id: number; order_index: number }[]) => {
+    try {
+      await reorderTasks(items);
+      toast.success('排序已更新');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '排序失败');
+    }
+  }, [reorderTasks]);
 
   if (authLoading || !isInitialized) {
     return (
@@ -201,6 +229,7 @@ export function Dashboard() {
                     onEdit={handleEditTask}
                     onDelete={handleDeleteTask}
                     onStatusChange={handleStatusUpdate}
+                    onReorderSubtasks={handleReorderSubtasks}
                   />
                 ))}
               </div>

@@ -137,12 +137,18 @@ class ApiService {
     return response.subtasks;
   }
 
-  async suggestPriority(title: string, description?: string): Promise<string> {
-    const response = await this.request<AIPriorityResponse>('/ai/suggest-priority', {
+  async suggestPriority(title: string, description?: string): Promise<AIPriorityResponse> {
+    return this.request<AIPriorityResponse>('/ai/suggest-priority', {
       method: 'POST',
       body: JSON.stringify({ title, description }),
     });
-    return response.priority;
+  }
+
+  async reorderTasks(items: { task_id: number; order_index: number }[]): Promise<void> {
+    return this.request<void>('/tasks/reorder', {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    });
   }
 }
 

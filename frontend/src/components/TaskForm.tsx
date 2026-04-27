@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import type { Task, TaskCreate, TaskUpdate, Priority, Status, SubTaskBase } from '../types';
 import { useTaskStore } from '../stores/taskStore';
+import { toast } from '../stores/toastStore';
 
 interface TaskFormProps {
   task?: Task | null;
@@ -31,6 +32,7 @@ export function TaskForm({ task, onClose, onSuccess, parentId }: TaskFormProps) 
   const [isGenerating, setIsGenerating] = useState(false);
   const [localError, setLocalError] = useState('');
   const [aiSuggestionUsed, setAiSuggestionUsed] = useState(false);
+  const [aiPriorityReason, setAiPriorityReason] = useState('');
 
   const { createTask, updateTask, generateSubtasks, suggestPriority, isLoading } = useTaskStore();
 
@@ -51,8 +53,9 @@ export function TaskForm({ task, onClose, onSuccess, parentId }: TaskFormProps) 
       return;
     }
     try {
-      const suggested = await suggestPriority(title, description);
-      setPriority(suggested as Priority);
+      const response = await suggestPriority(title, description);
+      setPriority(response.priority);
+      setAiPriorityReason(response.reason);
       setAiSuggestionUsed(true);
     } catch (error) {
       setLocalError(error instanceof Error ? error.message : '获取优先级建议失败');
@@ -117,6 +120,7 @@ export function TaskForm({ task, onClose, onSuccess, parentId }: TaskFormProps) 
             parent_id: task.id,
           });
         }
+        toast.success('任务更新成功');
       } else {
         const createData: TaskCreate = {
           title: title.trim(),
@@ -137,10 +141,13 @@ export function TaskForm({ task, onClose, onSuccess, parentId }: TaskFormProps) 
             parent_id: newTask.id,
           });
         }
+        toast.success('任务创建成功');
       }
       onSuccess();
     } catch (error) {
-      setLocalError(error instanceof Error ? error.message : '操作失败');
+      const errorMsg = error instanceof Error ? error.message : '操作失败';
+      setLocalError(errorMsg);
+      toast.error(errorMsg);
     }
   };
 
@@ -228,8 +235,16 @@ export function TaskForm({ task, onClose, onSuccess, parentId }: TaskFormProps) 
                   AI建议
                 </button>
               </div>
-              {aiSuggestionUsed && (
-                <p className="text-xs text-purple-600 mt-1">已使用AI优先级建议</p>
+              {aiSuggestionUsed && aiPriorityReason && (
+                <div className="mt-2 p-2 bg-purple-50 border border-purple-200 rounded-lg">
+                  <div className="flex items-center gap-1 text-xs text-purple-700 mb-1">
+                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span className="font-medium">AI建议理由</span>
+                  </div>
+                  <p className="text-xs text-purple-600">{aiPriorityReason}</p>
+                </div>
               )}
             </div>
 
@@ -292,24 +307,53 @@ export function TaskForm({ task, onClose, onSuccess, parentId }: TaskFormProps) 
                   {isEdit ? 'AI 智能添加新子任务' : 'AI 智能生成子任务'}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={handleGenerateSubtasks}
-                disabled={isGenerating || isLoading}
-                className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors disabled:opacity-50 flex items-center gap-2"
-              >
-                {isGenerating ? (
-                  <>
-                    <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                    </svg>
-                    生成中...
-                  </>
-                ) : (
-                  '生成子任务'
+              <div className="flex items-center gap-2">
+                {generatedSubtasks.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleGenerateSubtasks}
+                    disabled={isGenerating || isLoading}
+                    className="px-3 py-2 bg-purple-100 hover:bg-purple-200 text-purple-700 rounded-lg transition-colors disabled:opacity-50 flex items-center gap-1"
+                  >
+                    {isGenerating ? (
+                      <>
+                        <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                        </svg>
+                        重新生成中...
+                      </>
+                    ) : (
+                      <>
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                        </svg>
+                        重新生成
+                      </>
+                    )}
+                  </button>
                 )}
-              </button>
+                {generatedSubtasks.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={handleGenerateSubtasks}
+                    disabled={isGenerating || isLoading}
+                    className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors disabled:opacity-50 flex items-center gap-2"
+                  >
+                    {isGenerating ? (
+                      <>
+                        <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                        </svg>
+                        生成中...
+                      </>
+                    ) : (
+                      '生成子任务'
+                    )}
+                  </button>
+                )}
+              </div>
             </div>
 
             {generatedSubtasks.length > 0 && (

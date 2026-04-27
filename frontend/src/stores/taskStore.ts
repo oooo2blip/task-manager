@@ -16,7 +16,8 @@ interface TaskState {
   updateTask: (taskId: number, data: TaskUpdate) => Promise<Task>;
   deleteTask: (taskId: number) => Promise<void>;
   generateSubtasks: (description: string) => Promise<SubTaskBase[]>;
-  suggestPriority: (title: string, description?: string) => Promise<Priority>;
+  suggestPriority: (title: string, description?: string) => Promise<{ priority: Priority; reason: string }>;
+  reorderTasks: (items: { task_id: number; order_index: number }[]) => Promise<void>;
   clearError: () => void;
 }
 
@@ -123,12 +124,27 @@ export const useTaskStore = create<TaskState>((set, get) => ({
   suggestPriority: async (title: string, description?: string) => {
     set({ isLoading: true, error: null });
     try {
-      const priority = await api.suggestPriority(title, description) as Priority;
+      const response = await api.suggestPriority(title, description);
       set({ isLoading: false });
-      return priority;
+      return response;
     } catch (error) {
       set({
         error: error instanceof Error ? error.message : '获取优先级建议失败',
+        isLoading: false,
+      });
+      throw error;
+    }
+  },
+
+  reorderTasks: async (items: { task_id: number; order_index: number }[]) => {
+    set({ isLoading: true, error: null });
+    try {
+      await api.reorderTasks(items);
+      const tasks = await api.getTasks(get().filter);
+      set({ tasks, isLoading: false });
+    } catch (error) {
+      set({
+        error: error instanceof Error ? error.message : '重新排序失败',
         isLoading: false,
       });
       throw error;

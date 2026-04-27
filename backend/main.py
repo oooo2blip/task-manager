@@ -84,11 +84,21 @@ def create_task(
                 detail="父任务不存在"
             )
     
+    order_index = 0
+    if task.parent_id:
+        from sqlalchemy import func
+        max_order = db.query(func.max(models.Task.order_index)).filter(
+            models.Task.parent_id == task.parent_id,
+            models.Task.owner_id == current_user.id
+        ).scalar()
+        order_index = (max_order or -1) + 1
+    
     db_task = models.Task(
         title=task.title,
         description=task.description,
         status=task.status,
         priority=task.priority,
+        order_index=order_index,
         owner_id=current_user.id,
         parent_id=task.parent_id
     )
@@ -201,6 +211,33 @@ def delete_task(
     db.commit()
 
 
+@app.post("/api/tasks/reorder", response_model=List[schemas.TaskResponse])
+def reorder_tasks(
+    reorder_request: schemas.TaskReorderRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    task_ids = [item.task_id for item in reorder_request.items]
+    
+    tasks = db.query(models.Task).filter(
+        models.Task.id.in_(task_ids),
+        models.Task.owner_id == current_user.id
+    ).all()
+    
+    task_map = {task.id: task for task in tasks}
+    
+    for item in reorder_request.items:
+        if item.task_id in task_map:
+            task_map[item.task_id].order_index = item.order_index
+    
+    db.commit()
+    
+    for task in tasks:
+        db.refresh(task)
+    
+    return sorted(tasks, key=lambda t: t.order_index)
+
+
 @app.post("/api/ai/generate-subtasks", response_model=schemas.AISubTaskResponse)
 def ai_generate_subtasks(
     request: schemas.AISubTaskRequest,
@@ -215,5 +252,5 @@ def ai_suggest_priority(
     task: schemas.TaskBase,
     current_user: models.User = Depends(auth.get_current_user)
 ):
-    priority = ai_service.analyze_priority(task.title, task.description or "")
-    return {"priority": priority}
+    priority, reason = ai_service.analyze_priority(task.title, task.description or "")
+    return {"priority": priority, "reason": reason}

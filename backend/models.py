@@ -38,6 +38,7 @@ class Task(Base):
     description = Column(String, nullable=True)
     status = Column(SQLEnum(StatusEnum), default=StatusEnum.TODO)
     priority = Column(SQLEnum(PriorityEnum), default=PriorityEnum.MEDIUM)
+    order_index = Column(Integer, default=0)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -45,4 +46,4 @@ class Task(Base):
     parent_id = Column(Integer, ForeignKey("tasks.id"), nullable=True)
 
     owner = relationship("User", back_populates="tasks")
-    subtasks = relationship("Task", backref="parent", remote_side=[id])
+    subtasks = relationship("Task", backref="parent", remote_side=[id], order_by="Task.order_index")

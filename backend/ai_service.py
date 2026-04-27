@@ -1,11 +1,11 @@
-from typing import List
+from typing import List, Tuple
 import random
 import re
 from models import PriorityEnum
 import schemas
 
 
-def analyze_priority(title: str, description: str) -> PriorityEnum:
+def analyze_priority(title: str, description: str) -> Tuple[PriorityEnum, str]:
     combined_text = f"{title} {description}".lower()
     
     high_keywords = [
@@ -19,15 +19,26 @@ def analyze_priority(title: str, description: str) -> PriorityEnum:
         "later", "sometime", "future", "plan", "maybe", "low"
     ]
     
+    matched_high_keywords = []
+    matched_low_keywords = []
+    
     for keyword in high_keywords:
         if keyword in combined_text:
-            return PriorityEnum.HIGH
+            matched_high_keywords.append(keyword)
     
     for keyword in low_keywords:
         if keyword in combined_text:
-            return PriorityEnum.LOW
+            matched_low_keywords.append(keyword)
     
-    return PriorityEnum.MEDIUM
+    if matched_high_keywords:
+        matched_words = "、".join(matched_high_keywords[:3])
+        return PriorityEnum.HIGH, f"检测到关键词「{matched_words}」，这些词语通常表示任务需要优先处理，因此建议设置为高优先级。"
+    
+    if matched_low_keywords:
+        matched_words = "、".join(matched_low_keywords[:3])
+        return PriorityEnum.LOW, f"检测到关键词「{matched_words}」，这些词语通常表示任务可以延后处理，因此建议设置为低优先级。"
+    
+    return PriorityEnum.MEDIUM, "未检测到明显的优先级关键词，根据内容判断为普通优先级任务，建议设置为中优先级。"
 
 
 def generate_subtasks(description: str) -> List[schemas.SubTaskBase]:

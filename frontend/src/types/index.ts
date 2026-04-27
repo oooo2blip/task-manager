@@ -19,11 +19,21 @@ export interface Task {
   description?: string;
   status: Status;
   priority: Priority;
+  order_index: number;
   created_at: string;
   updated_at: string;
   owner_id: number;
   parent_id?: number;
   subtasks: Task[];
+}
+
+export interface TaskReorderItem {
+  task_id: number;
+  order_index: number;
+}
+
+export interface TaskReorderRequest {
+  items: TaskReorderItem[];
 }
 
 export interface TaskCreate {
@@ -63,6 +73,7 @@ export interface AISubTaskResponse {
 
 export interface AIPriorityResponse {
   priority: Priority;
+  reason: string;
 }
 
 export interface TaskFilter {

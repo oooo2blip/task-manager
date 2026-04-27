@@ -15,7 +15,7 @@ export function Dashboard() {
   
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(filter.search || '');
   const [isDeleting, setIsDeleting] = useState<number | null>(null);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState<number | null>(null);
 
@@ -30,6 +30,12 @@ export function Dashboard() {
       fetchTasks();
     }
   }, [isInitialized, user, fetchTasks]);
+
+  useEffect(() => {
+    if (filter.search !== undefined && filter.search !== searchQuery) {
+      setSearchQuery(filter.search);
+    }
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => {

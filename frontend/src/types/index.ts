@@ -80,3 +80,18 @@ export interface TaskFilter {
   status?: Status;
   search?: string;
 }
+
+export interface ApiResponse<T> {
+  success: boolean;
+  data: T | null;
+  message: string;
+  code: number;
+}
+
+export interface ApiListResponse<T> {
+  success: boolean;
+  data: T[];
+  message: string;
+  code: number;
+  total: number;
+}

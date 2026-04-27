@@ -23,7 +23,24 @@ app.add_middleware(
 )
 
 
-@app.post("/api/auth/register", response_model=schemas.UserResponse, status_code=status.HTTP_201_CREATED)
+def success_response(data=None, message: str = "操作成功", code: int = 200):
+    if isinstance(data, list):
+        return schemas.ApiListResponse(
+            success=True,
+            data=data,
+            message=message,
+            code=code,
+            total=len(data)
+        )
+    return schemas.ApiResponse(
+        success=True,
+        data=data,
+        message=message,
+        code=code
+    )
+
+
+@app.post("/api/auth/register", response_model=schemas.Token, status_code=status.HTTP_201_CREATED)
 def register(user: schemas.UserCreate, db: Session = Depends(get_db)):
     existing_user = auth.get_user_by_username(db, user.username)
     if existing_user:
@@ -39,7 +56,14 @@ def register(user: schemas.UserCreate, db: Session = Depends(get_db)):
             detail="邮箱已被注册"
         )
     
-    return auth.create_user(db, user)
+    new_user = auth.create_user(db, user)
+    access_token_expires = timedelta(minutes=auth.ACCESS_TOKEN_EXPIRE_MINUTES)
+    access_token = auth.create_access_token(
+        data={"sub": new_user.id},
+        expires_delta=access_token_expires
+    )
+    
+    return {"access_token": access_token, "token_type": "bearer"}
 
 
 @app.post("/api/auth/login", response_model=schemas.Token)
@@ -61,12 +85,12 @@ def login(login_data: schemas.UserLogin, db: Session = Depends(get_db)):
     return {"access_token": access_token, "token_type": "bearer"}
 
 
-@app.get("/api/auth/me", response_model=schemas.UserResponse)
+@app.get("/api/auth/me", response_model=schemas.ApiResponse[schemas.UserResponse])
 def get_current_user_info(current_user: models.User = Depends(auth.get_current_user)):
-    return current_user
+    return success_response(data=current_user, message="获取用户信息成功")
 
 
-@app.post("/api/tasks", response_model=schemas.TaskResponse, status_code=status.HTTP_201_CREATED)
+@app.post("/api/tasks", response_model=schemas.ApiResponse[schemas.TaskResponse], status_code=status.HTTP_201_CREATED)
 def create_task(
     task: schemas.TaskCreate,
     db: Session = Depends(get_db),
@@ -112,10 +136,10 @@ def create_task(
     db.commit()
     db.refresh(db_task)
     
-    return db_task
+    return success_response(data=db_task, message="任务创建成功", code=201)
 
 
-@app.get("/api/tasks", response_model=List[schemas.TaskResponse])
+@app.get("/api/tasks", response_model=schemas.ApiListResponse[schemas.TaskResponse])
 def get_tasks(
     status: Optional[models.StatusEnum] = None,
     search: Optional[str] = None,
@@ -140,10 +164,10 @@ def get_tasks(
     
     tasks = query.order_by(models.Task.order_index.asc(), models.Task.created_at.desc()).all()
     
-    return tasks
+    return success_response(data=tasks, message="获取任务列表成功")
 
 
-@app.get("/api/tasks/{task_id}", response_model=schemas.TaskResponse)
+@app.get("/api/tasks/{task_id}", response_model=schemas.ApiResponse[schemas.TaskResponse])
 def get_task(
     task_id: int,
     db: Session = Depends(get_db),
@@ -160,10 +184,10 @@ def get_task(
             detail="任务不存在"
         )
     
-    return task
+    return success_response(data=task, message="获取任务成功")
 
 
-@app.put("/api/tasks/{task_id}", response_model=schemas.TaskResponse)
+@app.put("/api/tasks/{task_id}", response_model=schemas.ApiResponse[schemas.TaskResponse])
 def update_task(
     task_id: int,
     task_update: schemas.TaskUpdate,
@@ -188,10 +212,10 @@ def update_task(
     db.commit()
     db.refresh(db_task)
     
-    return db_task
+    return success_response(data=db_task, message="任务更新成功")
 
 
-@app.delete("/api/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
+@app.delete("/api/tasks/{task_id}", response_model=schemas.ApiResponse[None])
 def delete_task(
     task_id: int,
     db: Session = Depends(get_db),
@@ -215,9 +239,11 @@ def delete_task(
     
     delete_recursive(db_task)
     db.commit()
+    
+    return success_response(message="任务删除成功")
 
 
-@app.post("/api/tasks/reorder", response_model=List[schemas.TaskResponse])
+@app.post("/api/tasks/reorder", response_model=schemas.ApiListResponse[schemas.TaskResponse])
 def reorder_tasks(
     reorder_request: schemas.TaskReorderRequest,
     db: Session = Depends(get_db),
@@ -241,22 +267,24 @@ def reorder_tasks(
     for task in tasks:
         db.refresh(task)
     
-    return sorted(tasks, key=lambda t: t.order_index)
+    sorted_tasks = sorted(tasks, key=lambda t: t.order_index)
+    
+    return success_response(data=sorted_tasks, message="排序更新成功")
 
 
-@app.post("/api/ai/generate-subtasks", response_model=schemas.AISubTaskResponse)
+@app.post("/api/ai/generate-subtasks", response_model=schemas.ApiResponse[schemas.AISubTaskResponse])
 def ai_generate_subtasks(
     request: schemas.AISubTaskRequest,
     current_user: models.User = Depends(auth.get_current_user)
 ):
     subtasks = ai_service.generate_subtasks(request.description)
-    return {"subtasks": subtasks}
+    return success_response(data={"subtasks": subtasks}, message="生成子任务成功")
 
 
-@app.post("/api/ai/suggest-priority", response_model=schemas.AIPriorityResponse)
+@app.post("/api/ai/suggest-priority", response_model=schemas.ApiResponse[schemas.AIPriorityResponse])
 def ai_suggest_priority(
     task: schemas.TaskBase,
     current_user: models.User = Depends(auth.get_current_user)
 ):
     priority, reason = ai_service.analyze_priority(task.title, task.description or "")
-    return {"priority": priority, "reason": reason}
+    return success_response(data={"priority": priority, "reason": reason}, message="获取优先级建议成功")

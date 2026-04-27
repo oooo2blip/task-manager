@@ -1,7 +1,30 @@
 from datetime import datetime
-from typing import Optional, List
+from typing import Optional, List, Generic, TypeVar
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from models import PriorityEnum, StatusEnum
+
+T = TypeVar('T')
+
+
+class ApiResponse(BaseModel, Generic[T]):
+    success: bool = True
+    data: Optional[T] = None
+    message: str = ""
+    code: int = 200
+
+    class Config:
+        from_attributes = True
+
+
+class ApiListResponse(BaseModel, Generic[T]):
+    success: bool = True
+    data: List[T] = []
+    message: str = ""
+    code: int = 200
+    total: int = 0
+
+    class Config:
+        from_attributes = True
 
 
 class UserBase(BaseModel):

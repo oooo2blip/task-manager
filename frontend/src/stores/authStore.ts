@@ -15,18 +15,6 @@ interface AuthState {
   clearError: () => void;
 }
 
-const getStoredToken = (): string | null => {
-  return localStorage.getItem('token');
-};
-
-const setStoredToken = (token: string | null) => {
-  if (token) {
-    localStorage.setItem('token', token);
-  } else {
-    localStorage.removeItem('token');
-  }
-};
-
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   isLoading: false,
@@ -39,7 +27,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const tokenResponse = await api.login(data);
       const token = tokenResponse.access_token;
       
-      setStoredToken(token);
       api.setToken(token);
       
       const user = await api.getCurrentUser();
@@ -49,7 +36,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isInitialized: true,
       });
     } catch (error) {
-      setStoredToken(null);
       api.setToken(null);
       set({
         user: null,
@@ -72,7 +58,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       });
       const token = tokenResponse.access_token;
       
-      setStoredToken(token);
       api.setToken(token);
       
       const user = await api.getCurrentUser();
@@ -82,7 +67,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isInitialized: true,
       });
     } catch (error) {
-      setStoredToken(null);
       api.setToken(null);
       set({
         user: null,
@@ -95,7 +79,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: () => {
-    setStoredToken(null);
     api.setToken(null);
     set({
       user: null,
@@ -109,7 +92,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return;
     }
 
-    const token = getStoredToken();
+    const token = api.getToken();
     
     if (!token) {
       set({ isInitialized: true });
@@ -117,7 +100,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
 
     set({ isLoading: true });
-    api.setToken(token);
     
     try {
       const user = await api.getCurrentUser();
@@ -127,7 +109,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isInitialized: true,
       });
     } catch {
-      setStoredToken(null);
       api.setToken(null);
       set({
         user: null,

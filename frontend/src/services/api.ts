@@ -15,8 +15,31 @@ import type {
 const API_BASE = '/api';
 
 class ApiService {
+  private token: string | null = null;
+
+  setToken(token: string | null) {
+    this.token = token;
+    if (token) {
+      localStorage.setItem('token', token);
+    } else {
+      localStorage.removeItem('token');
+    }
+  }
+
+  getToken(): string | null {
+    if (this.token) {
+      return this.token;
+    }
+    const stored = localStorage.getItem('token');
+    if (stored) {
+      this.token = stored;
+      return stored;
+    }
+    return null;
+  }
+
   private getAuthHeader(): Record<string, string> {
-    const token = localStorage.getItem('token');
+    const token = this.getToken();
     if (token) {
       return { Authorization: `Bearer ${token}` };
     }
@@ -37,6 +60,9 @@ class ApiService {
     });
 
     if (!response.ok) {
+      if (response.status === 401) {
+        this.setToken(null);
+      }
       const error = await response.json().catch(() => ({}));
       throw new Error(error.detail || `Request failed with status ${response.status}`);
     }

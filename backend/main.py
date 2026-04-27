@@ -1,5 +1,7 @@
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, HTTPException, status, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import timedelta
@@ -40,7 +42,43 @@ def success_response(data=None, message: str = "操作成功", code: int = 200):
     )
 
 
-@app.post("/api/auth/register", response_model=schemas.Token, status_code=status.HTTP_201_CREATED)
+def error_response(message: str, code: int = 400, data=None):
+    return JSONResponse(
+        status_code=200,
+        content={
+            "success": False,
+            "data": data,
+            "message": message,
+            "code": code
+        }
+    )
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    return error_response(
+        message=exc.detail or "请求失败",
+        code=exc.status_code
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    errors = []
+    for error in exc.errors():
+        field = ".".join(str(loc) for loc in error["loc"] if loc != "body")
+        msg = error["msg"]
+        if field:
+            errors.append(f"{field}: {msg}")
+        else:
+            errors.append(msg)
+    return error_response(
+        message="; ".join(errors) if errors else "参数验证失败",
+        code=422
+    )
+
+
+@app.post("/api/auth/register", response_model=schemas.ApiResponse[schemas.Token])
 def register(user: schemas.UserCreate, db: Session = Depends(get_db)):
     existing_user = auth.get_user_by_username(db, user.username)
     if existing_user:
@@ -63,17 +101,21 @@ def register(user: schemas.UserCreate, db: Session = Depends(get_db)):
         expires_delta=access_token_expires
     )
     
-    return {"access_token": access_token, "token_type": "bearer"}
+    token_data = {
+        "access_token": access_token,
+        "token_type": "bearer"
+    }
+    
+    return success_response(data=token_data, message="注册成功", code=201)
 
 
-@app.post("/api/auth/login", response_model=schemas.Token)
+@app.post("/api/auth/login", response_model=schemas.ApiResponse[schemas.Token])
 def login(login_data: schemas.UserLogin, db: Session = Depends(get_db)):
     user = auth.authenticate_user(db, login_data.username, login_data.password)
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="用户名或密码错误",
-            headers={"WWW-Authenticate": "Bearer"},
         )
     
     access_token_expires = timedelta(minutes=auth.ACCESS_TOKEN_EXPIRE_MINUTES)
@@ -82,7 +124,12 @@ def login(login_data: schemas.UserLogin, db: Session = Depends(get_db)):
         expires_delta=access_token_expires
     )
     
-    return {"access_token": access_token, "token_type": "bearer"}
+    token_data = {
+        "access_token": access_token,
+        "token_type": "bearer"
+    }
+    
+    return success_response(data=token_data, message="登录成功")
 
 
 @app.get("/api/auth/me", response_model=schemas.ApiResponse[schemas.UserResponse])
@@ -90,7 +137,7 @@ def get_current_user_info(current_user: models.User = Depends(auth.get_current_u
     return success_response(data=current_user, message="获取用户信息成功")
 
 
-@app.post("/api/tasks", response_model=schemas.ApiResponse[schemas.TaskResponse], status_code=status.HTTP_201_CREATED)
+@app.post("/api/tasks", response_model=schemas.ApiResponse[schemas.TaskResponse])
 def create_task(
     task: schemas.TaskCreate,
     db: Session = Depends(get_db),

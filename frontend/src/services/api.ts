@@ -51,7 +51,7 @@ class ApiService {
   private async request<T>(
     url: string,
     options: RequestInit = {}
-  ): Promise<T> {
+  ): Promise<ApiResponse<T> | ApiListResponse<T>> {
     const response = await fetch(`${API_BASE}${url}`, {
       ...options,
       headers: {
@@ -66,50 +66,51 @@ class ApiService {
         this.setToken(null);
       }
       const error = await response.json().catch(() => ({}));
-      throw new Error(error.detail || `Request failed with status ${response.status}`);
+      throw new Error(error.message || error.detail || `Request failed with status ${response.status}`);
     }
 
-    if (response.status === 204) {
-      return undefined as T;
+    const data = await response.json();
+    
+    if (!data.success) {
+      if (data.code === 401) {
+        this.setToken(null);
+      }
+      throw new Error(data.message || '请求失败');
     }
 
-    return response.json();
+    return data;
   }
 
-  private async extractData<T>(response: ApiResponse<T>): Promise<T> {
-    if (!response.success) {
-      throw new Error(response.message || '请求失败');
-    }
+  private extractData<T>(response: ApiResponse<T>): T {
     if (response.data === null) {
       return null as T;
     }
     return response.data;
   }
 
-  private async extractListData<T>(response: ApiListResponse<T>): Promise<T[]> {
-    if (!response.success) {
-      throw new Error(response.message || '请求失败');
-    }
+  private extractListData<T>(response: ApiListResponse<T>): T[] {
     return response.data || [];
   }
 
   async register(data: RegisterData): Promise<Token> {
-    return this.request<Token>('/auth/register', {
+    const response = await this.request<Token>('/auth/register', {
       method: 'POST',
       body: JSON.stringify(data),
     });
+    return this.extractData(response as ApiResponse<Token>);
   }
 
   async login(data: LoginData): Promise<Token> {
-    return this.request<Token>('/auth/login', {
+    const response = await this.request<Token>('/auth/login', {
       method: 'POST',
       body: JSON.stringify(data),
     });
+    return this.extractData(response as ApiResponse<Token>);
   }
 
   async getCurrentUser(): Promise<User> {
-    const response = await this.request<ApiResponse<User>>('/auth/me');
-    return this.extractData(response);
+    const response = await this.request<User>('/auth/me');
+    return this.extractData(response as ApiResponse<User>);
   }
 
   async getTasks(filter?: TaskFilter): Promise<Task[]> {
@@ -122,63 +123,60 @@ class ApiService {
     }
     const queryString = params.toString();
     const url = queryString ? `/tasks?${queryString}` : '/tasks';
-    const response = await this.request<ApiListResponse<Task>>(url);
-    return this.extractListData(response);
+    const response = await this.request<Task>(url);
+    return this.extractListData(response as ApiListResponse<Task>);
   }
 
   async getTask(taskId: number): Promise<Task> {
-    const response = await this.request<ApiResponse<Task>>(`/tasks/${taskId}`);
-    return this.extractData(response);
+    const response = await this.request<Task>(`/tasks/${taskId}`);
+    return this.extractData(response as ApiResponse<Task>);
   }
 
   async createTask(data: TaskCreate): Promise<Task> {
-    const response = await this.request<ApiResponse<Task>>('/tasks', {
+    const response = await this.request<Task>('/tasks', {
       method: 'POST',
       body: JSON.stringify(data),
     });
-    return this.extractData(response);
+    return this.extractData(response as ApiResponse<Task>);
   }
 
   async updateTask(taskId: number, data: TaskUpdate): Promise<Task> {
-    const response = await this.request<ApiResponse<Task>>(`/tasks/${taskId}`, {
+    const response = await this.request<Task>(`/tasks/${taskId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
     });
-    return this.extractData(response);
+    return this.extractData(response as ApiResponse<Task>);
   }
 
   async deleteTask(taskId: number): Promise<void> {
-    const response = await this.request<ApiResponse<null>>(`/tasks/${taskId}`, {
+    await this.request<null>(`/tasks/${taskId}`, {
       method: 'DELETE',
     });
-    if (!response.success) {
-      throw new Error(response.message || '删除失败');
-    }
   }
 
   async generateSubtasks(description: string): Promise<SubTaskBase[]> {
-    const response = await this.request<ApiResponse<AISubTaskResponse>>('/ai/generate-subtasks', {
+    const response = await this.request<AISubTaskResponse>('/ai/generate-subtasks', {
       method: 'POST',
       body: JSON.stringify({ description }),
     });
-    const data = await this.extractData(response);
+    const data = this.extractData(response as ApiResponse<AISubTaskResponse>);
     return data?.subtasks || [];
   }
 
   async suggestPriority(title: string, description?: string): Promise<AIPriorityResponse> {
-    const response = await this.request<ApiResponse<AIPriorityResponse>>('/ai/suggest-priority', {
+    const response = await this.request<AIPriorityResponse>('/ai/suggest-priority', {
       method: 'POST',
       body: JSON.stringify({ title, description }),
     });
-    return this.extractData(response);
+    return this.extractData(response as ApiResponse<AIPriorityResponse>);
   }
 
   async reorderTasks(items: { task_id: number; order_index: number }[]): Promise<Task[]> {
-    const response = await this.request<ApiListResponse<Task>>('/tasks/reorder', {
+    const response = await this.request<Task>('/tasks/reorder', {
       method: 'POST',
       body: JSON.stringify({ items }),
     });
-    return this.extractListData(response);
+    return this.extractListData(response as ApiListResponse<Task>);
   }
 }
 

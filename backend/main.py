@@ -1,0 +1,219 @@
+from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
+from typing import List, Optional
+from datetime import timedelta
+
+import models
+import schemas
+import auth
+import ai_service
+from database import engine, get_db
+
+models.Base.metadata.create_all(bind=engine)
+
+app = FastAPI(title="AI任务管理系统 API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.post("/api/auth/register", response_model=schemas.UserResponse, status_code=status.HTTP_201_CREATED)
+def register(user: schemas.UserCreate, db: Session = Depends(get_db)):
+    existing_user = auth.get_user_by_username(db, user.username)
+    if existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="用户名已存在"
+        )
+    
+    existing_email = auth.get_user_by_email(db, user.email)
+    if existing_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="邮箱已被注册"
+        )
+    
+    return auth.create_user(db, user)
+
+
+@app.post("/api/auth/login", response_model=schemas.Token)
+def login(login_data: schemas.UserLogin, db: Session = Depends(get_db)):
+    user = auth.authenticate_user(db, login_data.username, login_data.password)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="用户名或密码错误",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    
+    access_token_expires = timedelta(minutes=auth.ACCESS_TOKEN_EXPIRE_MINUTES)
+    access_token = auth.create_access_token(
+        data={"sub": user.id},
+        expires_delta=access_token_expires
+    )
+    
+    return {"access_token": access_token, "token_type": "bearer"}
+
+
+@app.get("/api/auth/me", response_model=schemas.UserResponse)
+def get_current_user_info(current_user: models.User = Depends(auth.get_current_user)):
+    return current_user
+
+
+@app.post("/api/tasks", response_model=schemas.TaskResponse, status_code=status.HTTP_201_CREATED)
+def create_task(
+    task: schemas.TaskCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    parent_task = None
+    if task.parent_id:
+        parent_task = db.query(models.Task).filter(
+            models.Task.id == task.parent_id,
+            models.Task.owner_id == current_user.id
+        ).first()
+        if not parent_task:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="父任务不存在"
+            )
+    
+    db_task = models.Task(
+        title=task.title,
+        description=task.description,
+        status=task.status,
+        priority=task.priority,
+        owner_id=current_user.id,
+        parent_id=task.parent_id
+    )
+    db.add(db_task)
+    db.commit()
+    db.refresh(db_task)
+    
+    return db_task
+
+
+@app.get("/api/tasks", response_model=List[schemas.TaskResponse])
+def get_tasks(
+    status: Optional[models.StatusEnum] = None,
+    search: Optional[str] = None,
+    include_subtasks: bool = False,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    query = db.query(models.Task).filter(models.Task.owner_id == current_user.id)
+    
+    if not include_subtasks:
+        query = query.filter(models.Task.parent_id == None)
+    
+    if status:
+        query = query.filter(models.Task.status == status)
+    
+    if search:
+        search_term = f"%{search}%"
+        query = query.filter(
+            (models.Task.title.ilike(search_term)) |
+            (models.Task.description.ilike(search_term))
+        )
+    
+    tasks = query.order_by(models.Task.created_at.desc()).all()
+    
+    return tasks
+
+
+@app.get("/api/tasks/{task_id}", response_model=schemas.TaskResponse)
+def get_task(
+    task_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    task = db.query(models.Task).filter(
+        models.Task.id == task_id,
+        models.Task.owner_id == current_user.id
+    ).first()
+    
+    if not task:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="任务不存在"
+        )
+    
+    return task
+
+
+@app.put("/api/tasks/{task_id}", response_model=schemas.TaskResponse)
+def update_task(
+    task_id: int,
+    task_update: schemas.TaskUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    db_task = db.query(models.Task).filter(
+        models.Task.id == task_id,
+        models.Task.owner_id == current_user.id
+    ).first()
+    
+    if not db_task:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="任务不存在"
+        )
+    
+    update_data = task_update.model_dump(exclude_unset=True)
+    for key, value in update_data.items():
+        setattr(db_task, key, value)
+    
+    db.commit()
+    db.refresh(db_task)
+    
+    return db_task
+
+
+@app.delete("/api/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_task(
+    task_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    db_task = db.query(models.Task).filter(
+        models.Task.id == task_id,
+        models.Task.owner_id == current_user.id
+    ).first()
+    
+    if not db_task:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="任务不存在"
+        )
+    
+    def delete_recursive(task: models.Task):
+        for subtask in task.subtasks:
+            delete_recursive(subtask)
+        db.delete(task)
+    
+    delete_recursive(db_task)
+    db.commit()
+
+
+@app.post("/api/ai/generate-subtasks", response_model=schemas.AISubTaskResponse)
+def ai_generate_subtasks(
+    request: schemas.AISubTaskRequest,
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    subtasks = ai_service.generate_subtasks(request.description)
+    return {"subtasks": subtasks}
+
+
+@app.post("/api/ai/suggest-priority", response_model=schemas.AIPriorityResponse)
+def ai_suggest_priority(
+    task: schemas.TaskBase,
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    priority = ai_service.analyze_priority(task.title, task.description or "")
+    return {"priority": priority}

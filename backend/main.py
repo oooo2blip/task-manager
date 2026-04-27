@@ -84,14 +84,20 @@ def create_task(
                 detail="父任务不存在"
             )
     
-    order_index = 0
+    from sqlalchemy import func
+    
     if task.parent_id:
-        from sqlalchemy import func
         max_order = db.query(func.max(models.Task.order_index)).filter(
             models.Task.parent_id == task.parent_id,
             models.Task.owner_id == current_user.id
         ).scalar()
-        order_index = (max_order or -1) + 1
+    else:
+        max_order = db.query(func.max(models.Task.order_index)).filter(
+            models.Task.parent_id == None,
+            models.Task.owner_id == current_user.id
+        ).scalar()
+    
+    order_index = (max_order or -1) + 1
     
     db_task = models.Task(
         title=task.title,
@@ -132,7 +138,7 @@ def get_tasks(
             (models.Task.description.ilike(search_term))
         )
     
-    tasks = query.order_by(models.Task.created_at.desc()).all()
+    tasks = query.order_by(models.Task.order_index.asc(), models.Task.created_at.desc()).all()
     
     return tasks
 

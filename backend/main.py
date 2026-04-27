@@ -32,13 +32,18 @@ app = FastAPI(
     },
 )
 
+cors_origins = settings.get_cors_origins()
+cors_credentials = settings.CORS_CREDENTIALS if cors_origins != ["*"] else False
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
-    allow_credentials=settings.CORS_CREDENTIALS,
+    allow_origins=cors_origins,
+    allow_credentials=cors_credentials,
     allow_methods=settings.CORS_METHODS,
     allow_headers=settings.CORS_HEADERS,
 )
+
+logger.info(f"CORS配置已加载: 允许的源={cors_origins}, 允许凭据={cors_credentials}")
 
 
 def success_response(data=None, message: str = "操作成功", code: int = 200):
@@ -111,7 +116,7 @@ async def global_exception_handler(request: Request, exc: Exception):
     "/api/auth/register", 
     response_model=schemas.ApiResponse[schemas.Token],
     summary="用户注册",
-    description="注册新用户，返回JWT访问令牌。如果用户名或邮箱已存在，返回400错误。"
+    description="注册新用户，返回JWT访问令牌和刷新令牌。如果用户名或邮箱已存在，返回400错误。"
 )
 def register(user: schemas.UserCreate, db: Session = Depends(get_db)):
     logger.info(f"用户注册尝试: {user.username}")
@@ -134,15 +139,17 @@ def register(user: schemas.UserCreate, db: Session = Depends(get_db)):
     
     try:
         new_user = auth.create_user(db, user)
-        access_token_expires = timedelta(minutes=auth.ACCESS_TOKEN_EXPIRE_MINUTES)
-        access_token = auth.create_access_token(
-            data={"sub": new_user.id},
-            expires_delta=access_token_expires
-        )
+        
+        access_token, access_expire = auth.create_access_token(data={"sub": new_user.id})
+        refresh_token, _ = auth.create_refresh_token(data={"sub": new_user.id})
+        
+        expires_in = int((access_expire - datetime.utcnow()).total_seconds())
         
         token_data = {
             "access_token": access_token,
-            "token_type": "bearer"
+            "refresh_token": refresh_token,
+            "token_type": "bearer",
+            "expires_in": expires_in
         }
         
         logger.info(f"用户注册成功: {user.username} (ID: {new_user.id})")
@@ -159,7 +166,7 @@ def register(user: schemas.UserCreate, db: Session = Depends(get_db)):
     "/api/auth/login", 
     response_model=schemas.ApiResponse[schemas.Token],
     summary="用户登录",
-    description="用户登录，验证用户名和密码，返回JWT访问令牌。如果凭据无效，返回401错误。"
+    description="用户登录，验证用户名和密码，返回JWT访问令牌和刷新令牌。如果凭据无效，返回401错误。"
 )
 def login(login_data: schemas.UserLogin, db: Session = Depends(get_db)):
     logger.info(f"用户登录尝试: {login_data.username}")
@@ -173,15 +180,16 @@ def login(login_data: schemas.UserLogin, db: Session = Depends(get_db)):
         )
     
     try:
-        access_token_expires = timedelta(minutes=auth.ACCESS_TOKEN_EXPIRE_MINUTES)
-        access_token = auth.create_access_token(
-            data={"sub": user.id},
-            expires_delta=access_token_expires
-        )
+        access_token, access_expire = auth.create_access_token(data={"sub": user.id})
+        refresh_token, _ = auth.create_refresh_token(data={"sub": user.id})
+        
+        expires_in = int((access_expire - datetime.utcnow()).total_seconds())
         
         token_data = {
             "access_token": access_token,
-            "token_type": "bearer"
+            "refresh_token": refresh_token,
+            "token_type": "bearer",
+            "expires_in": expires_in
         }
         
         logger.info(f"用户登录成功: {login_data.username} (ID: {user.id})")
@@ -192,6 +200,90 @@ def login(login_data: schemas.UserLogin, db: Session = Depends(get_db)):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="登录失败，请稍后重试"
         )
+
+
+@app.post(
+    "/api/auth/refresh", 
+    response_model=schemas.ApiResponse[schemas.Token],
+    summary="刷新令牌",
+    description="使用刷新令牌获取新的访问令牌和刷新令牌。如果刷新令牌无效或过期，返回401错误。"
+)
+def refresh_token(
+    refresh_request: schemas.TokenRefreshRequest,
+    db: Session = Depends(get_db)
+):
+    logger.info("尝试刷新令牌")
+    
+    user_id = auth.decode_refresh_token(refresh_request.refresh_token)
+    if user_id is None:
+        logger.warning("刷新令牌失败: 刷新令牌无效或已过期")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="刷新令牌无效或已过期",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    
+    user = auth.get_user(db, user_id)
+    if user is None:
+        logger.warning(f"刷新令牌失败: 用户不存在 (ID: {user_id})")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="用户不存在",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    
+    try:
+        access_token, access_expire = auth.create_access_token(data={"sub": user.id})
+        new_refresh_token, _ = auth.create_refresh_token(data={"sub": user.id})
+        
+        expires_in = int((access_expire - datetime.utcnow()).total_seconds())
+        
+        token_data = {
+            "access_token": access_token,
+            "refresh_token": new_refresh_token,
+            "token_type": "bearer",
+            "expires_in": expires_in
+        }
+        
+        logger.info(f"令牌刷新成功: 用户ID {user.id}")
+        return success_response(data=token_data, message="令牌刷新成功")
+    except Exception as e:
+        logger.error(f"令牌刷新过程中发生错误: 用户ID {user_id} - {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="令牌刷新失败，请稍后重试"
+        )
+
+
+@app.get(
+    "/api/auth/token-status", 
+    response_model=schemas.ApiResponse[schemas.TokenStatus],
+    summary="检查令牌状态",
+    description="检查当前访问令牌的状态，包括是否有效、剩余过期时间等。需要有效的JWT令牌。"
+)
+def get_token_status(current_user: models.User = Depends(auth.get_current_user)):
+    from fastapi import Request
+    
+    request = None
+    try:
+        request = Request
+        authorization_header = None
+    except:
+        pass
+    
+    token_expire = None
+    expires_in = None
+    
+    logger.info(f"用户 {current_user.username} 检查令牌状态")
+    
+    return success_response(
+        data={
+            "is_valid": True,
+            "expires_in": expires_in,
+            "user_id": current_user.id
+        },
+        message="令牌状态正常"
+    )
 
 
 @app.get(

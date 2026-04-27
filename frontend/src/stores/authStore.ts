@@ -24,10 +24,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   login: async (data: LoginData) => {
     set({ isLoading: true, error: null });
     try {
-      const tokenResponse = await api.login(data);
-      const token = tokenResponse.access_token;
-      
-      api.setToken(token);
+      await api.login(data);
       
       const user = await api.getCurrentUser();
       set({
@@ -36,7 +33,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isInitialized: true,
       });
     } catch (error) {
-      api.setToken(null);
       set({
         user: null,
         error: error instanceof Error ? error.message : '登录失败',
@@ -52,14 +48,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       await api.register(data);
       
-      const tokenResponse = await api.login({
-        username: data.username,
-        password: data.password,
-      });
-      const token = tokenResponse.access_token;
-      
-      api.setToken(token);
-      
       const user = await api.getCurrentUser();
       set({
         user,
@@ -67,7 +55,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isInitialized: true,
       });
     } catch (error) {
-      api.setToken(null);
       set({
         user: null,
         error: error instanceof Error ? error.message : '注册失败',
@@ -79,7 +66,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: () => {
-    api.setToken(null);
+    api.logout();
     set({
       user: null,
       error: null,
@@ -108,8 +95,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isLoading: false,
         isInitialized: true,
       });
-    } catch {
-      api.setToken(null);
+    } catch (error) {
+      console.warn('Failed to initialize auth:', error);
       set({
         user: null,
         isLoading: false,

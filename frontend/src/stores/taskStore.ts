@@ -2,6 +2,28 @@ import { create } from 'zustand';
 import type { Task, TaskCreate, TaskUpdate, TaskFilter, SubTaskBase, Priority } from '../types';
 import { api } from '../services/api';
 
+const FILTER_STORAGE_KEY = 'task_manager_filter';
+
+const loadStoredFilter = (): TaskFilter => {
+  try {
+    const stored = localStorage.getItem(FILTER_STORAGE_KEY);
+    if (stored) {
+      return JSON.parse(stored);
+    }
+  } catch {
+    // ignore parse errors
+  }
+  return {};
+};
+
+const saveFilterToStorage = (filter: TaskFilter) => {
+  try {
+    localStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(filter));
+  } catch {
+    // ignore storage errors
+  }
+};
+
 interface TaskState {
   tasks: Task[];
   currentTask: Task | null;
@@ -10,6 +32,7 @@ interface TaskState {
   filter: TaskFilter;
   
   setFilter: (filter: TaskFilter) => void;
+  clearFilter: () => void;
   fetchTasks: () => Promise<void>;
   fetchTask: (taskId: number) => Promise<void>;
   createTask: (data: TaskCreate) => Promise<Task>;
@@ -26,10 +49,18 @@ export const useTaskStore = create<TaskState>((set, get) => ({
   currentTask: null,
   isLoading: false,
   error: null,
-  filter: {},
+  filter: loadStoredFilter(),
 
   setFilter: (filter: TaskFilter) => {
+    saveFilterToStorage(filter);
     set({ filter });
+    get().fetchTasks();
+  },
+
+  clearFilter: () => {
+    const emptyFilter = {};
+    saveFilterToStorage(emptyFilter);
+    set({ filter: emptyFilter });
     get().fetchTasks();
   },
 

@@ -9,7 +9,9 @@ import type {
   AISubTaskResponse,
   AIPriorityResponse,
   TaskFilter,
-  SubTaskBase
+  SubTaskBase,
+  ApiResponse,
+  ApiListResponse
 } from '../types';
 
 const API_BASE = '/api';
@@ -74,8 +76,25 @@ class ApiService {
     return response.json();
   }
 
-  async register(data: RegisterData): Promise<User> {
-    return this.request<User>('/auth/register', {
+  private async extractData<T>(response: ApiResponse<T>): Promise<T> {
+    if (!response.success) {
+      throw new Error(response.message || '请求失败');
+    }
+    if (response.data === null) {
+      return null as T;
+    }
+    return response.data;
+  }
+
+  private async extractListData<T>(response: ApiListResponse<T>): Promise<T[]> {
+    if (!response.success) {
+      throw new Error(response.message || '请求失败');
+    }
+    return response.data || [];
+  }
+
+  async register(data: RegisterData): Promise<Token> {
+    return this.request<Token>('/auth/register', {
       method: 'POST',
       body: JSON.stringify(data),
     });
@@ -89,7 +108,8 @@ class ApiService {
   }
 
   async getCurrentUser(): Promise<User> {
-    return this.request<User>('/auth/me');
+    const response = await this.request<ApiResponse<User>>('/auth/me');
+    return this.extractData(response);
   }
 
   async getTasks(filter?: TaskFilter): Promise<Task[]> {
@@ -102,53 +122,63 @@ class ApiService {
     }
     const queryString = params.toString();
     const url = queryString ? `/tasks?${queryString}` : '/tasks';
-    return this.request<Task[]>(url);
+    const response = await this.request<ApiListResponse<Task>>(url);
+    return this.extractListData(response);
   }
 
   async getTask(taskId: number): Promise<Task> {
-    return this.request<Task>(`/tasks/${taskId}`);
+    const response = await this.request<ApiResponse<Task>>(`/tasks/${taskId}`);
+    return this.extractData(response);
   }
 
   async createTask(data: TaskCreate): Promise<Task> {
-    return this.request<Task>('/tasks', {
+    const response = await this.request<ApiResponse<Task>>('/tasks', {
       method: 'POST',
       body: JSON.stringify(data),
     });
+    return this.extractData(response);
   }
 
   async updateTask(taskId: number, data: TaskUpdate): Promise<Task> {
-    return this.request<Task>(`/tasks/${taskId}`, {
+    const response = await this.request<ApiResponse<Task>>(`/tasks/${taskId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
     });
+    return this.extractData(response);
   }
 
   async deleteTask(taskId: number): Promise<void> {
-    return this.request<void>(`/tasks/${taskId}`, {
+    const response = await this.request<ApiResponse<null>>(`/tasks/${taskId}`, {
       method: 'DELETE',
     });
+    if (!response.success) {
+      throw new Error(response.message || '删除失败');
+    }
   }
 
   async generateSubtasks(description: string): Promise<SubTaskBase[]> {
-    const response = await this.request<AISubTaskResponse>('/ai/generate-subtasks', {
+    const response = await this.request<ApiResponse<AISubTaskResponse>>('/ai/generate-subtasks', {
       method: 'POST',
       body: JSON.stringify({ description }),
     });
-    return response.subtasks;
+    const data = await this.extractData(response);
+    return data?.subtasks || [];
   }
 
   async suggestPriority(title: string, description?: string): Promise<AIPriorityResponse> {
-    return this.request<AIPriorityResponse>('/ai/suggest-priority', {
+    const response = await this.request<ApiResponse<AIPriorityResponse>>('/ai/suggest-priority', {
       method: 'POST',
       body: JSON.stringify({ title, description }),
     });
+    return this.extractData(response);
   }
 
-  async reorderTasks(items: { task_id: number; order_index: number }[]): Promise<void> {
-    return this.request<void>('/tasks/reorder', {
+  async reorderTasks(items: { task_id: number; order_index: number }[]): Promise<Task[]> {
+    const response = await this.request<ApiListResponse<Task>>('/tasks/reorder', {
       method: 'POST',
       body: JSON.stringify({ items }),
     });
+    return this.extractListData(response);
   }
 }
 
